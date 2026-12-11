@@ -45,6 +45,7 @@ import {
   DependencyStatus,
   EvidenceReviewStatus,
 } from "./staff-tasks.types";
+import { isTaskOverdue, latestSubmissionAt } from "@/lib/task-deadlines";
 
 const HEADERS = {
   "Content-Type": "application/json",
@@ -681,11 +682,11 @@ export async function handleStaffApi(request: Request): Promise<Response> {
 
       userTasks.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-      // Check and update any newly overdue tasks
+      // Check and update any newly overdue tasks (past the due day in SA time and not submitted)
       const now = new Date();
       for (const t of userTasks) {
-        if (t.dueDate && new Date(t.dueDate) < now && t.status !== "Completed" && t.status !== "Blocked") {
-          if (t.status !== "Changes Requested" && t.status !== "Submitted for Review") {
+        if (isTaskOverdue(t, now) && t.status !== "Blocked") {
+          if (t.status !== "Changes Requested") {
             createNotification(
               t.assignedToId,
               "Task Overdue Alert",
@@ -698,7 +699,14 @@ export async function handleStaffApi(request: Request): Promise<Response> {
         }
       }
 
-      return new Response(JSON.stringify({ tasks: userTasks }), { status: 200, headers: HEADERS });
+      // Every submitted task carries its actual submission time. Tasks submitted before the
+      // task record stored it take it from their evidence records (read-only; nothing is rewritten).
+      const evidenceList = Array.from(evidenceStore.values());
+      const withSubmission = userTasks.map((t) =>
+        t.submittedAt ? t : { ...t, submittedAt: latestSubmissionAt(evidenceList, t.id) },
+      );
+
+      return new Response(JSON.stringify({ tasks: withSubmission }), { status: 200, headers: HEADERS });
     }
 
     // POST /api/staff/tasks -> create new task (authorized assigners)
@@ -868,11 +876,10 @@ export async function handleStaffApi(request: Request): Promise<Response> {
     // PATCH /api/staff/tasks/:id -> update task
     if (method === "PATCH" && pathname.startsWith("/api/staff/tasks/")) {
       const taskId = pathname.replace("/api/staff/tasks/", "");
-      let task = tasksStore.get(taskId);
-      if (!task) {
-        await initLedgerFromSupabase(true);
-        task = tasksStore.get(taskId);
-      }
+      // Always start from the database's current record so a stale copy never overwrites
+      // a submission or review saved through another server copy.
+      await initLedgerFromSupabase(true);
+      const task = tasksStore.get(taskId);
       if (!task) {
         return new Response(JSON.stringify({ error: "Task not found." }), { status: 404, headers: HEADERS });
       }
@@ -995,6 +1002,9 @@ export async function handleStaffApi(request: Request): Promise<Response> {
 
         task.status = normalizedStatus;
         changed = true;
+        if (normalizedStatus === "Submitted for Review") {
+          task.submittedAt = new Date().toISOString();
+        }
         if (normalizedStatus === "Completed") {
           task.completionDate = new Date().toISOString();
           task.progress = 100;
@@ -1447,6 +1457,9 @@ export async function handleStaffApi(request: Request): Promise<Response> {
       const { taskId, deliverableLinks = [], uploadedFiles = [], writtenExplanation } = body;
       const status: EvidenceReviewStatus = body.status === "Draft" ? "Draft" : "Submitted for Review";
 
+      // Work from the database's current record, not this server copy's cache: another
+      // server copy may have created or changed the task since this one last loaded it.
+      await initLedgerFromSupabase(true);
       const task = taskId ? tasksStore.get(taskId) : null;
       if (!task) {
         return new Response(JSON.stringify({ error: "Valid task ID required for evidence submission." }), {
@@ -1512,6 +1525,7 @@ export async function handleStaffApi(request: Request): Promise<Response> {
 
       if (status === "Submitted for Review") {
         task.status = "Submitted for Review";
+        task.submittedAt = newEvidence.submittedAt;
         task.lastUpdatedAt = new Date().toISOString();
         tasksStore.set(task.id, task);
         await logLedgerEntry("staff_task_upsert", task.id, { task });
@@ -1591,6 +1605,7 @@ export async function handleStaffApi(request: Request): Promise<Response> {
     // PATCH /api/staff/evidence/:id -> review decision
     if (method === "PATCH" && pathname.startsWith("/api/staff/evidence/")) {
       const evId = decodeURIComponent(pathname.replace("/api/staff/evidence/", ""));
+      await initLedgerFromSupabase(true);
       const evidence = evidenceStore.get(evId);
       if (!evidence) {
         return new Response(JSON.stringify({ error: "Evidence submission not found." }), {
@@ -1703,9 +1718,7 @@ export async function handleStaffApi(request: Request): Promise<Response> {
       const blocked = userTasks.filter((t) => t.status === "Blocked");
 
       const now = new Date();
-      const overdue = userTasks.filter(
-        (t) => t.dueDate && new Date(t.dueDate) < now && t.status !== "Completed"
-      );
+      const overdue = userTasks.filter((t) => isTaskOverdue(t, now));
 
       // Denominator: Completed tasks with a valid due date set
       const completedWithDueDate = completed.filter((t) => !!t.dueDate);

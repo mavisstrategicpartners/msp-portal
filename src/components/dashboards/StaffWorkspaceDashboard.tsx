@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { PageHeader, StatCard, StatGrid, greeting, greetName } from "@/components/layout/page";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { categorizeTasksByDeadline, formatSubmittedAt, submissionTiming } from "@/lib/task-deadlines";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
@@ -209,47 +210,9 @@ export function StaffWorkspaceDashboard({ eyebrow = "My workspace", meta }: { ey
     });
   }, [tasks, taskSearch, statusFilter, priorityFilter, deptFilter]);
 
-  // Deadline Categories
-  const deadlineCategories = useMemo(() => {
-    const now = new Date();
-    const todayStr = now.toISOString().split("T")[0];
-
-    const overdue: StaffTask[] = [];
-    const dueToday: StaffTask[] = [];
-    const dueThisWeek: StaffTask[] = [];
-    const upcoming: StaffTask[] = [];
-    const completed: StaffTask[] = [];
-    const noDueDate: StaffTask[] = [];
-
-    const weekFromNow = new Date(Date.now() + 7 * 86400000);
-
-    tasks.forEach((t) => {
-      if (t.status === "Completed") {
-        completed.push(t);
-        return;
-      }
-
-      if (!t.dueDate) {
-        noDueDate.push(t);
-        return;
-      }
-
-      const due = new Date(t.dueDate);
-      const dueDateStr = t.dueDate.split("T")[0];
-
-      if (dueDateStr === todayStr) {
-        dueToday.push(t);
-      } else if (due < now) {
-        overdue.push(t);
-      } else if (due <= weekFromNow) {
-        dueThisWeek.push(t);
-      } else {
-        upcoming.push(t);
-      }
-    });
-
-    return { overdue, dueToday, dueThisWeek, upcoming, completed, noDueDate };
-  }, [tasks]);
+  // Deadline Categories (South African calendar days). A submitted task leaves Overdue /
+  // Due Today / Upcoming as soon as it is submitted; see categorizeTasksByDeadline.
+  const deadlineCategories = useMemo(() => categorizeTasksByDeadline(tasks), [tasks]);
 
   // Handlers: Task Status & Notes
   const handleOpenTask = (task: StaffTask) => {
@@ -815,6 +778,9 @@ export function StaffWorkspaceDashboard({ eyebrow = "My workspace", meta }: { ey
                           <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
                           {task.dueDate ? `Due ${task.dueDate.split("T")[0]}` : "No due date set"}
                         </div>
+                        {(task.status === "Submitted for Review" || task.status === "Completed") && task.submittedAt && (
+                          <SubmissionLine task={task} />
+                        )}
                         <div className="text-[11px] text-muted-foreground">
                           Assigned by: <strong className="text-foreground">{task.assignedByName}</strong> ({task.assignedByRole})
                         </div>
@@ -1059,7 +1025,35 @@ export function StaffWorkspaceDashboard({ eyebrow = "My workspace", meta }: { ey
                 </Card>
               )}
 
-              {/* 6. COMPLETED TASKS */}
+              {/* 6. SUBMITTED, AWAITING REVIEW */}
+              {deadlineCategories.submitted.length > 0 && (
+                <Card className="border-border p-5 shadow-xs space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Send className="h-4 w-4 text-primary" />
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Submitted, Awaiting Review ({deadlineCategories.submitted.length})
+                    </h3>
+                  </div>
+                  <div className="space-y-2">
+                    {deadlineCategories.submitted.map((t) => (
+                      <div key={t.id} className="p-3 rounded-lg bg-card border border-border flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-foreground text-xs">{t.title}</div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Due: {t.dueDate?.split("T")[0] || "No due date set"}
+                          </p>
+                          {t.submittedAt && <SubmissionLine task={t} align="left" />}
+                        </div>
+                        <Badge variant="secondary" className="text-[10px]">
+                          Submitted
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
+
+              {/* 7. COMPLETED TASKS */}
               <Card className="border-border p-5 shadow-xs space-y-3">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -1076,6 +1070,7 @@ export function StaffWorkspaceDashboard({ eyebrow = "My workspace", meta }: { ey
                         <div>
                           <div className="font-semibold text-foreground text-xs line-through">{t.title}</div>
                           <p className="text-[11px] text-muted-foreground">Completed on {t.completionDate?.split("T")[0] || "verified date"}</p>
+                          {t.submittedAt && <SubmissionLine task={t} align="left" />}
                         </div>
                         <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-300">
                           Accepted Complete
@@ -1841,6 +1836,28 @@ export function StaffWorkspaceDashboard({ eyebrow = "My workspace", meta }: { ey
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** "Submitted 11 Dec 2026, 09:14" with an on-time / late marker against the due day. */
+function SubmissionLine({ task, align = "right" }: { task: StaffTask; align?: "left" | "right" }) {
+  const timing = submissionTiming(task);
+  return (
+    <div className={`text-[11px] text-muted-foreground flex flex-wrap items-center gap-1.5 ${align === "right" ? "md:justify-end" : ""}`}>
+      <span>
+        Submitted <strong className="text-foreground">{formatSubmittedAt(task.submittedAt)}</strong>
+      </span>
+      {timing === "late" && (
+        <Badge variant="outline" className="text-[10px] border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          Late
+        </Badge>
+      )}
+      {timing === "on_time" && (
+        <Badge variant="outline" className="text-[10px] border-emerald-300 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+          On time
+        </Badge>
+      )}
     </div>
   );
 }

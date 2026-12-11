@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { authenticateApiRequest, jsonError, type ApiUser } from "@/lib/api-auth.server";
 import { computeAccess } from "@/lib/roles";
+import { isTaskSubmitted, latestSubmissionAt } from "@/lib/task-deadlines";
 import {
   DEPARTMENTS,
   UNASSIGNED_DEPARTMENT,
@@ -311,9 +312,11 @@ async function buildOverview(): Promise<ExecutiveOverview> {
     if (!prev || String(e.submittedAt) > String(prev.submittedAt)) latestEvidenceByTask.set(e.taskId, e);
   }
 
+  const evidenceList = [...evidenceMap.values()];
   const tasks: ExecTask[] = [...tasksMap.values()].map((t) => {
     const due = t.dueDate ? String(t.dueDate).slice(0, 10) : null;
-    const done = t.status === "Completed";
+    // Submitted work (awaiting review or completed) is never overdue.
+    const done = isTaskSubmitted(t);
     const ev = latestEvidenceByTask.get(t.id);
     return {
       id: t.id,
@@ -330,6 +333,7 @@ async function buildOverview(): Promise<ExecutiveOverview> {
       clientName: t.clientName || null,
       createdAt: t.createdAt || t.assignmentDate || "",
       completionDate: t.completionDate || null,
+      submittedAt: t.submittedAt || latestSubmissionAt(evidenceList, t.id),
       latestEvidenceId: ev?.id ?? null,
       latestEvidenceStatus: ev?.status ?? null,
     };

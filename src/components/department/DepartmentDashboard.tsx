@@ -27,6 +27,7 @@ import { getAuthHeaders } from "@/lib/api-auth-headers";
 import { DEDICATED_WORKSPACES, computeKpis, typesFor, type DeptRecord } from "@/lib/department-modules";
 import type { StaffTask } from "@/lib/staff-tasks.types";
 import { useProfile } from "@/lib/use-profile";
+import { isTaskOverdue } from "@/lib/task-deadlines";
 
 type Focus = "client" | "type";
 /** What each department is responsible for, how its work is best grouped, and its dedicated workspace. */
@@ -51,7 +52,8 @@ const PROFILE: Record<string, { about: string; focus: Focus; workspace?: { to: s
 
 const DAY = 86_400_000;
 const isOpen = (t: StaffTask) => t.status !== "Completed";
-const isOverdue = (t: StaffTask) => isOpen(t) && Boolean(t.dueDate) && String(t.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+// Past the due day (SA time) and not yet submitted; submitted work waits in "Awaiting your review".
+const isOverdue = (t: StaffTask) => isTaskOverdue(t);
 
 function Kpi({ label, value, hint, tone, to }: { label: string; value: ReactNode; hint: string; tone?: "bad" | "warn"; to: string }) {
   const color = tone === "bad" ? "text-rose-600 dark:text-rose-400" : tone === "warn" ? "text-amber-600 dark:text-amber-400" : "text-foreground";

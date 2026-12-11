@@ -43,6 +43,7 @@ import { toast } from "@/lib/notify";
 import { useCreateFollowUp, useExecutiveOverview, useUpdateFollowUp } from "@/lib/executive.service";
 import { useMarkNotificationRead, useStaffNotifications } from "@/lib/staff-tasks.service";
 import type { StaffNotification } from "@/lib/staff-tasks.types";
+import { formatSubmittedAt } from "@/lib/task-deadlines";
 import type {
   DepartmentScorecard,
   ExecEvidence,
@@ -487,6 +488,9 @@ export function TaskTable({
               <td className={`px-3 py-2.5 font-mono ${t.overdue ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-muted-foreground"}`}>
                 {t.dueDate || "—"}
                 {t.overdue && <span className="block text-[10px] font-sans">Overdue</span>}
+                {!t.overdue && t.submittedAt && (t.status === "Submitted for Review" || t.status === "Completed") && (
+                  <span className="block text-[10px] font-sans">Submitted {formatSubmittedAt(t.submittedAt)}</span>
+                )}
               </td>
               <td className="px-3 py-2.5">
                 <StatusBadge status={t.status} />

@@ -51,6 +51,8 @@ export interface StaffTask {
   assignmentDate: string;
   dueDate: string | null; // null represents "No due date set"
   completionDate?: string | null;
+  /** When the latest evidence was submitted for review (ISO). Kept after approval for reporting. */
+  submittedAt?: string | null;
   instructions?: string;
   attachments: TaskAttachment[];
   supportingLinks: SupportingLink[];

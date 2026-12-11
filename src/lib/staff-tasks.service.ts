@@ -71,6 +71,7 @@ export function useUpdateStaffTask() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["staff", "tasks"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "scorecard"] });
+      queryClient.invalidateQueries({ queryKey: ["executive-overview"] });
     },
   });
 }
@@ -126,6 +127,7 @@ export function useCreateDependencyRequest() {
       queryClient.invalidateQueries({ queryKey: ["staff", "dependencies"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "tasks"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "scorecard"] });
+      queryClient.invalidateQueries({ queryKey: ["executive-overview"] });
     },
   });
 }
@@ -162,6 +164,7 @@ export function useUpdateDependencyRequest() {
       queryClient.invalidateQueries({ queryKey: ["staff", "tasks"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "notifications"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "scorecard"] });
+      queryClient.invalidateQueries({ queryKey: ["executive-overview"] });
     },
   });
 }
@@ -213,6 +216,7 @@ export function useSubmitEvidence() {
       queryClient.invalidateQueries({ queryKey: ["staff", "evidence"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "tasks"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "scorecard"] });
+      queryClient.invalidateQueries({ queryKey: ["executive-overview"] });
     },
   });
 }
@@ -246,6 +250,7 @@ export function useReviewEvidence() {
       queryClient.invalidateQueries({ queryKey: ["staff", "evidence"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "tasks"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "scorecard"] });
+      queryClient.invalidateQueries({ queryKey: ["executive-overview"] });
       queryClient.invalidateQueries({ queryKey: ["staff", "notifications"] });
     },
   });

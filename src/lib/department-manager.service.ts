@@ -41,6 +41,8 @@ export interface DepartmentTask {
   status: "In Progress" | "Submitted for Review" | "Blocked" | "Rework Required" | "Accepted Complete" | "Unassigned";
   dueDate: string;
   completedAt?: string | null;
+  /** When the latest evidence was submitted for review (ISO), from the server record. */
+  submittedAt?: string | null;
   estimatedHours: number;
   actualHours?: number;
   dependencies?: string;
@@ -239,6 +241,7 @@ export function staffTaskToDeptTask(st: any): DepartmentTask {
     status: deptStatus,
     dueDate: st.dueDate ? st.dueDate.split("T")[0] : new Date().toISOString().split("T")[0],
     completedAt: st.completionDate || null,
+    submittedAt: st.submittedAt || null,
     estimatedHours: st.estimatedHours || 8,
     dependencies: st.dependenciesSummary,
     blocker: st.blockReason,
@@ -291,7 +294,7 @@ export async function fetchDepartmentData(department = "Media Buying") {
       const data = await res.json();
       if (Array.isArray(data.tasks)) {
         tasks = data.tasks.map(staffTaskToDeptTask);
-        setStored(KEY_TASKS, tasks);
+        lastServerTasks = tasks;
       }
     }
   } catch (err) {
@@ -365,6 +368,30 @@ export async function fetchDepartmentData(department = "Media Buying") {
 
 // ── Task Management Actions ─────────────────────────────────────────────────
 
+// Tasks shown after an action are re-read from the server (the single source of truth), so a
+// submission or review saved by someone else since the page loaded is reflected straight away.
+// If that read fails, the last server list from this page session is used with the change applied.
+let lastServerTasks: DepartmentTask[] = [];
+
+async function serverTaskList(changed?: DepartmentTask, removedId?: string): Promise<DepartmentTask[]> {
+  try {
+    const res = await fetch("/api/staff/tasks?all=true", { headers: await getAuthHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.tasks)) {
+        lastServerTasks = data.tasks.map(staffTaskToDeptTask);
+        return lastServerTasks;
+      }
+    }
+  } catch (err) {
+    console.warn("Could not reload tasks from the server:", err);
+  }
+  let list = lastServerTasks.filter((t) => t.id !== removedId);
+  if (changed) list = list.some((t) => t.id === changed.id) ? list.map((t) => (t.id === changed.id ? changed : t)) : [changed, ...list];
+  lastServerTasks = list;
+  return list;
+}
+
 export async function mutateAssignTask(taskId: string, newAssigneeId: string, managerName: string) {
   const { teamMembers } = await fetchDepartmentData();
   const targetMember = teamMembers.find((m) => m.id === newAssigneeId);
@@ -390,9 +417,7 @@ export async function mutateAssignTask(taskId: string, newAssigneeId: string, ma
   const { task: updatedStaffTask } = await res.json();
   const updatedDeptTask = staffTaskToDeptTask(updatedStaffTask);
 
-  const existingTasks = getStored<DepartmentTask[]>(KEY_TASKS, []);
-  const updatedTasks = existingTasks.map((t) => (t.id === taskId ? updatedDeptTask : t));
-  setStored(KEY_TASKS, updatedTasks);
+  const updatedTasks = await serverTaskList(updatedDeptTask);
 
   return updatedTasks;
 }
@@ -445,9 +470,7 @@ export async function mutateCreateDepartmentTask(taskData: Partial<DepartmentTas
   const { task: createdStaffTask } = await res.json();
   const newDeptTask = staffTaskToDeptTask(createdStaffTask);
 
-  const existingTasks = getStored<DepartmentTask[]>(KEY_TASKS, []);
-  const updatedTasks = [newDeptTask, ...existingTasks.filter((t) => t.id !== newDeptTask.id)];
-  setStored(KEY_TASKS, updatedTasks);
+  const updatedTasks = await serverTaskList(newDeptTask);
 
   return updatedTasks;
 }
@@ -471,9 +494,7 @@ export async function mutateTaskPriority(taskId: string, priority: DepartmentTas
   const { task: updatedStaffTask } = await res.json();
   const updatedDeptTask = staffTaskToDeptTask(updatedStaffTask);
 
-  const existingTasks = getStored<DepartmentTask[]>(KEY_TASKS, []);
-  const updatedTasks = existingTasks.map((t) => (t.id === taskId ? updatedDeptTask : t));
-  setStored(KEY_TASKS, updatedTasks);
+  const updatedTasks = await serverTaskList(updatedDeptTask);
 
   return updatedTasks;
 }
@@ -497,9 +518,7 @@ export async function mutateTaskDeadline(taskId: string, newDueDate: string, rea
   const { task: updatedStaffTask } = await res.json();
   const updatedDeptTask = staffTaskToDeptTask(updatedStaffTask);
 
-  const existingTasks = getStored<DepartmentTask[]>(KEY_TASKS, []);
-  const updatedTasks = existingTasks.map((t) => (t.id === taskId ? updatedDeptTask : t));
-  setStored(KEY_TASKS, updatedTasks);
+  const updatedTasks = await serverTaskList(updatedDeptTask);
 
   return updatedTasks;
 }
@@ -533,10 +552,9 @@ export async function mutateQADecision(
   const { task: updatedStaffTask } = await res.json();
   const updatedDeptTask = staffTaskToDeptTask(updatedStaffTask);
 
-  const tasks = getStored<DepartmentTask[]>(KEY_TASKS, INITIAL_TASKS);
   const approvals = getStored<DepartmentApprovalItem[]>(KEY_APPROVALS, INITIAL_APPROVALS);
 
-  const updatedTasks = tasks.map((t) => (t.id === taskId ? updatedDeptTask : t));
+  const updatedTasks = await serverTaskList(updatedDeptTask);
 
   const updatedApprovals = approvals.map((a) => {
     if (a.relatedTaskId === taskId && a.requestType === "QA Deliverable Approval") {
@@ -551,7 +569,6 @@ export async function mutateQADecision(
     return a;
   });
 
-  setStored(KEY_TASKS, updatedTasks);
   setStored(KEY_APPROVALS, updatedApprovals);
 
   return { updatedTasks, updatedApprovals };
@@ -571,10 +588,7 @@ export async function mutateDeleteDepartmentTask(taskId: string): Promise<boolea
     throw new Error(err.error || "Failed to remove deliverable from database.");
   }
 
-  const existingTasks = getStored<DepartmentTask[]>(KEY_TASKS, []);
-  const updatedTasks = existingTasks.filter((t) => t.id !== taskId);
-  setStored(KEY_TASKS, updatedTasks);
-
+  lastServerTasks = lastServerTasks.filter((t) => t.id !== taskId);
   return true;
 }
 

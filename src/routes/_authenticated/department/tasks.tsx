@@ -33,6 +33,7 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { formatSubmittedAt } from "@/lib/task-deadlines";
 
 export const Route = createFileRoute("/_authenticated/department/tasks")({
   head: () => ({ meta: [{ title: "My Department Tasks — Department Workspace" }] }),
@@ -616,6 +617,11 @@ export function DepartmentTasksPage() {
                           {task.approvedDeadlineChangesCount > 0 && (
                             <div className="text-[10px] text-muted-foreground font-medium">
                               Ext: +{task.approvedDeadlineChangesCount}
+                            </div>
+                          )}
+                          {task.submittedAt && (task.status === "Submitted for Review" || task.status === "Accepted Complete") && (
+                            <div className="text-[10px] text-muted-foreground font-medium">
+                              Submitted {formatSubmittedAt(task.submittedAt)}
                             </div>
                           )}
                         </td>

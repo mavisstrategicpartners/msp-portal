@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useProfile } from "@/lib/use-profile";
+import { isTaskOverdue } from "@/lib/task-deadlines";
 import { useStaffEvidence, useStaffTasks } from "@/lib/staff-tasks.service";
 import { taskDepartmentKey, useDepartmentOptions } from "@/lib/department-scope";
 
@@ -18,8 +19,6 @@ export const Route = createFileRoute("/_authenticated/department/performance")({
   component: DepartmentPerformancePage,
 });
 
-const today = () =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(new Date());
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
 
 function DepartmentPerformancePage() {
@@ -35,7 +34,6 @@ function DepartmentPerformancePage() {
     const t = (tasksQ.data ?? []).filter((x) => dept && taskDepartmentKey(x.department) === dept.key);
     const ids = new Set(t.map((x) => x.id));
     const ev = (evidenceQ.data ?? []).filter((e) => ids.has(e.taskId) && e.status !== "Draft");
-    const d = today();
     const completed = t.filter((x) => x.status === "Completed");
     const withDue = completed.filter((x) => x.dueDate && x.completionDate);
     const onTime = withDue.filter((x) => x.completionDate!.slice(0, 10) <= x.dueDate!.slice(0, 10));
@@ -45,7 +43,7 @@ function DepartmentPerformancePage() {
       const p = people.get(x.assignedToId) ?? { name: x.assignedToName || "Unassigned", open: 0, done: 0, overdue: 0, rework: 0 };
       if (x.status === "Completed") p.done++;
       else p.open++;
-      if (x.status !== "Completed" && x.dueDate && x.dueDate.slice(0, 10) < d) p.overdue++;
+      if (isTaskOverdue(x)) p.overdue++;
       if (x.status === "Changes Requested") p.rework++;
       people.set(x.assignedToId, p);
     }
@@ -53,7 +51,7 @@ function DepartmentPerformancePage() {
       total: t.length,
       open: t.length - completed.length,
       completed: completed.length,
-      overdue: t.filter((x) => x.status !== "Completed" && x.dueDate && x.dueDate.slice(0, 10) < d).length,
+      overdue: t.filter((x) => isTaskOverdue(x)).length,
       blocked: t.filter((x) => x.status === "Blocked").length,
       onTime: pct(onTime.length, withDue.length),
       onTimeBasis: withDue.length,

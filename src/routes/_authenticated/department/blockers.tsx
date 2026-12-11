@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useProfile } from "@/lib/use-profile";
+import { isTaskOverdue } from "@/lib/task-deadlines";
 import { useStaffDependencies, useStaffTasks } from "@/lib/staff-tasks.service";
 import { taskDepartmentKey, useDepartmentOptions } from "@/lib/department-scope";
 import { departmentFromText } from "@/lib/departments";
@@ -20,8 +21,6 @@ export const Route = createFileRoute("/_authenticated/department/blockers")({
   component: DepartmentBlockersPage,
 });
 
-const today = () =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg" }).format(new Date());
 
 function DepartmentBlockersPage() {
   const { data: profile } = useProfile();
@@ -33,12 +32,11 @@ function DepartmentBlockersPage() {
   const depsQ = useStaffDependencies({ all: true });
 
   const data = useMemo(() => {
-    const d = today();
     const t = (tasksQ.data ?? []).filter((x) => dept && taskDepartmentKey(x.department) === dept.key);
     const taskIds = new Set(t.map((x) => x.id));
     return {
       blocked: t.filter((x) => x.status === "Blocked"),
-      overdue: t.filter((x) => x.status !== "Completed" && x.status !== "Blocked" && x.dueDate && x.dueDate.slice(0, 10) < d),
+      overdue: t.filter((x) => x.status !== "Blocked" && isTaskOverdue(x)),
       rework: t.filter((x) => x.status === "Changes Requested"),
       dependencies: (depsQ.data ?? []).filter(
         (dep) =>

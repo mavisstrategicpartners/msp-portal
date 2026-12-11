@@ -61,6 +61,8 @@ export interface ExecTask {
   clientName: string | null;
   createdAt: string;
   completionDate: string | null;
+  /** When the latest evidence was submitted (ISO), or null if never submitted. */
+  submittedAt: string | null;
   latestEvidenceId: string | null;
   latestEvidenceStatus: string | null;
 }
